@@ -15,6 +15,14 @@ jobs:
         with:
           gradle-version: "8.11.1"
       - run: gradle build --stacktrace
+      - name: Inspect Cobblemon API
+        if: failure()
+        run: |
+          J=$(find ~/.gradle .gradle -path '*s64m1opn*' -name '*.jar' 2>/dev/null | grep -i mapped | head -1)
+          [ -z "$J" ] && J=$(find ~/.gradle .gradle -name '*.jar' 2>/dev/null | grep -i 'MdwFAVRL' | head -1)
+          echo "JAR=$J"
+          mkdir -p /tmp/cm && cd /tmp/cm && unzip -o -q "$J" 'com/cobblemon/mod/common/client/storage/*' || true
+          javap -p -cp /tmp/cm com.cobblemon.mod.common.client.storage.ClientStorageManager || true
       - uses: actions/upload-artifact@v4
         with:
           name: CobbleTrainer
