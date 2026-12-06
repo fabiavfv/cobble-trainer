@@ -20,7 +20,7 @@ jobs:
         run: |
           J=$(find ~/.gradle .gradle -path '*s64m1opn*' -name '*.jar' 2>/dev/null | grep -i mapped | head -1)
           [ -z "$J" ] && J=$(find ~/.gradle .gradle -name '*.jar' 2>/dev/null | grep -i 'MdwFAVRL' | head -1)
-          echo "JAR=$J"
+          J=$(realpath "$J"); echo "JAR=$J"
           unzip -l "$J" | grep -iE 'ClientStorage|ClientParty|CobblemonClient\.class' | head
           unzip -l "$J" | grep -E 'META-INF/jars' | head
           mkdir -p /tmp/cm && cd /tmp/cm && unzip -o -q "$J"

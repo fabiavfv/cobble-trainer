@@ -1,6 +1,6 @@
 plugins {
     id("fabric-loom") version "1.9-SNAPSHOT"
-    kotlin("jvm") version "2.1.0"
+    kotlin("jvm") version "2.2.20"
 }
 
 version = property("mod_version") as String
