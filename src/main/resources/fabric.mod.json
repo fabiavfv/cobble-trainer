@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "cobbletrainer",
+  "version": "${version}",
+  "name": "Cobble Trainer",
+  "description": "Entrenador automático: busca Pokémon salvajes, elige al mejor de tu equipo y el mejor ataque para ganar experiencia.",
+  "authors": ["fabiavfv"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      { "adapter": "kotlin", "value": "com.fabiavfv.cobbletrainer.CobbleTrainer" }
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "1.21.1",
+    "fabric-api": "*",
+    "fabric-language-kotlin": ">=1.12.0",
+    "cobblemon": ">=1.7.0"
+  }
+}
