@@ -102,7 +102,7 @@ object CobbleTrainer : ClientModInitializer {
         if (cooldown > 0) { cooldown--; releaseKeys(mc); return }
         if (mc.screen != null) { releaseKeys(mc); return }
 
-        val party = CobblemonClient.storage.myParty.filterNotNull()
+        val party = CobblemonClient.storage.party.filterNotNull()
         if (party.isEmpty() || party.none { it.currentHealth > 0 }) {
             say(player, "Tu equipo está debilitado. Entrenador apagado.", ChatFormatting.RED)
             setEnabled(mc, player, false, announce = false)
@@ -312,7 +312,7 @@ object CobbleTrainer : ClientModInitializer {
     private fun decide(player: LocalPlayer, battle: ClientBattle, request: SingleActionRequest): ShowdownActionResponse {
         val actors = battle.sides.flatMap { it.actors }
         val myActor = actors.find { it.uuid == player.uuid }
-        val myPokemon: List<Pokemon> = myActor?.pokemon ?: CobblemonClient.storage.myParty.filterNotNull()
+        val myPokemon: List<Pokemon> = myActor?.pokemon ?: CobblemonClient.storage.party.filterNotNull()
 
         val opponent = actors.filter { it.uuid != player.uuid }
             .flatMap { it.activePokemon }
