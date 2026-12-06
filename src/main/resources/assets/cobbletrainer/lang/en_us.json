@@ -1,4 +1,5 @@
 {
   "key.cobbletrainer.toggle": "Toggle auto trainer",
-  "category.cobbletrainer": "Cobble Trainer"
+  "category.cobbletrainer": "Cobble Trainer",
+  "key.cobbletrainer.platform": "Build sky platform (mark / start / stop)"
 }

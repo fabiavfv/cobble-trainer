@@ -69,7 +69,13 @@ object CobbleTrainer : ClientModInitializer {
         toggleKey = KeyBindingHelper.registerKeyBinding(
             KeyMapping("key.cobbletrainer.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.cobbletrainer")
         )
+        SkyBuilder.register()
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
+            try {
+                SkyBuilder.tick(mc)
+            } catch (e: Exception) {
+                SkyBuilder.stop("Error inesperado, me detengo.")
+            }
             try {
                 tick(mc)
             } catch (e: Exception) {
@@ -124,7 +130,15 @@ object CobbleTrainer : ClientModInitializer {
         approach(mc, player, t, party)
     }
 
-    private fun toggle(mc: Minecraft, player: LocalPlayer) = setEnabled(mc, player, !enabled, announce = true)
+    private fun toggle(mc: Minecraft, player: LocalPlayer) {
+        if (!enabled) SkyBuilder.stop("Plataforma detenida para entrenar.")
+        setEnabled(mc, player, !enabled, announce = true)
+    }
+
+    /** El constructor de plataformas apaga al entrenador para que no se peleen por el control. */
+    fun disableFromBuilder(mc: Minecraft, player: LocalPlayer) {
+        if (enabled) setEnabled(mc, player, false, announce = true)
+    }
 
     private fun setEnabled(mc: Minecraft, player: LocalPlayer, value: Boolean, announce: Boolean) {
         enabled = value

@@ -10,3 +10,9 @@ Mod de cliente para Cobblemon 1.7 (Minecraft 1.21.1, Fabric).
 - Evita lava, agua y barrancos. Se apaga solo si todo tu equipo está debilitado.
 
 El .jar se compila automáticamente en GitHub Actions y aparece en *Releases*.
+
+## Plataforma (tecla J)
+
+1. Párate en una esquina de tu base y pulsa **J**.
+2. Mira hacia la esquina opuesta: el rectángulo se dibuja con partículas verdes. Pulsa **J** para empezar.
+3. Rellena con tierra todo el aire de ese rectángulo a la altura de tu suelo, caminando agachado para no caerse. **J** para parar.

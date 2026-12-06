@@ -1,4 +1,5 @@
 {
   "key.cobbletrainer.toggle": "Activar/desactivar entrenador automático",
-  "category.cobbletrainer": "Cobble Trainer"
+  "category.cobbletrainer": "Cobble Trainer",
+  "key.cobbletrainer.platform": "Plataforma: marcar / empezar / parar"
 }
