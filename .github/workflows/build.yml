@@ -21,19 +21,10 @@ jobs:
           J=$(find ~/.gradle .gradle -path '*s64m1opn*' -name '*.jar' 2>/dev/null | grep -i mapped | head -1)
           [ -z "$J" ] && J=$(find ~/.gradle .gradle -name '*.jar' 2>/dev/null | grep -i 'MdwFAVRL' | head -1)
           echo "JAR=$J"
-          mkdir -p /tmp/cm && cd /tmp/cm && unzip -o -q "$J" 'com/cobblemon/mod/common/client/storage/*' || true
-          javap -p -cp /tmp/cm com.cobblemon.mod.common.client.storage.ClientStorageManager || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CobbleTrainer
-          path: build/libs/CobbleTrainer-*.jar
-      - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Cobble Trainer build ${{ github.run_number }}
-          files: build/libs/CobbleTrainer-*.jar
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-permissions:
-  contents: write
+          unzip -l "$J" | grep -iE 'ClientStorage|ClientParty|CobblemonClient\.class' | head
+          unzip -l "$J" | grep -E 'META-INF/jars' | head
+          mkdir -p /tmp/cm && cd /tmp/cm && unzip -o -q "$J"
+          C=$(find /tmp/cm -name 'CobblemonClient.class' | head -1); echo "C=$C"
+          javap -p -cp /tmp/cm com.cobblemon.mod.common.client.CobblemonClient | grep -i storage || true
+          F=$(find /tmp/cm -name 'ClientStorageManager*.class' | head -3); echo "$F"
+          for f in $(find /tmp/cm -name 'ClientStorageManager.class' -o -name 'ClientParty.class'); do javap -p "$f"; done
