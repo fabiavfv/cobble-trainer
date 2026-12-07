@@ -143,6 +143,7 @@ object SkyBuilder {
         if (ticks % 20 == 0L) drawPreview(mc)
 
         if (mc.screen != null) { release(mc); return }
+        if (AutoEat.tick(mc, player)) { mc.options.keyShift.setDown(true); return }
         if (player.y < floorY - 0.5) { stop("¡Te caíste! Me detengo.", ChatFormatting.RED); return }
 
         mc.options.keyShift.setDown(true)   // siempre agachado: no se cae del borde

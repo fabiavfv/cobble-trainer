@@ -45,6 +45,11 @@ object CobbleTrainer : ClientModInitializer {
     private var enabled = false
     private var ticks = 0L
     private var greetAt = 0L
+    private var lastHealth = -1f
+    private var aggressor: PokemonEntity? = null
+    private var aggressorUntil = 0L
+    private var attempts = 0
+    private var attemptsTargetId = -1
 
     // Búsqueda
     private var target: PokemonEntity? = null
@@ -97,12 +102,14 @@ object CobbleTrainer : ClientModInitializer {
             say(player, "Cargado ✔  K = entrenador automático · J = rellenar plataforma", ChatFormatting.GREEN)
         }
         if (Keys.pressed(mc, toggleKey)) toggle(mc, player)
-        if (!enabled || mc.level == null) return
+        if (!enabled || mc.level == null) { lastHealth = -1f; return }
 
         val battle = CobblemonClient.battle
+        if (battle == null) detectAttacker(mc, player)
         if (battle != null) {
             releaseKeys(mc)
             target = null
+            aggressor = null
             challengeSentAt = 0
             cooldown = 40
             handleBattle(mc, player, battle)
@@ -110,8 +117,9 @@ object CobbleTrainer : ClientModInitializer {
         }
         chooseDelay = 0
 
-        if (cooldown > 0) { cooldown--; releaseKeys(mc); return }
         if (mc.screen != null) { releaseKeys(mc); return }
+        if (AutoEat.tick(mc, player)) return
+        if (cooldown > 0 && aggressor == null) { cooldown--; releaseKeys(mc); return }
 
         val party = CobblemonClient.storage.party.filterNotNull()
         if (party.isEmpty() || party.none { it.currentHealth > 0 }) {
@@ -123,16 +131,46 @@ object CobbleTrainer : ClientModInitializer {
         // Esperando a que el servidor empiece la batalla
         if (challengeSentAt > 0) {
             releaseKeys(mc)
-            if (ticks - challengeSentAt > 60) {
-                target?.let { ignore(it, 600) }
-                target = null
+            target?.let { face(player, it.x, it.y + it.bbHeight * 0.5, it.z) }
+            if (ticks - challengeSentAt > 50) {
                 challengeSentAt = 0
+                val t = target
+                // El Pokémon se movió y no empezó la batalla: acercarse más y reintentar (hasta 4 veces)
+                if (t != null && attempts >= 4) {
+                    ignore(t, 400)
+                    target = null
+                    if (aggressor == t) aggressor = null
+                }
             }
             return
         }
 
-        val t = currentTarget(mc, player, party) ?: run { wander(mc, player); return }
+        val angry = aggressor?.takeIf { it.isAlive && !it.isRemoved && ticks < aggressorUntil && it.distanceToSqr(player) < 20 * 20 }
+        if (angry == null) aggressor = null else target = angry
+        val t = angry ?: currentTarget(mc, player, party) ?: run { wander(mc, player); return }
+        if (t.id != attemptsTargetId) { attemptsTargetId = t.id; attempts = 0 }
         approach(mc, player, t, party)
+    }
+
+    /** Si te bajó la vida y hay un Pokémon salvaje pegado a ti, ese es el agresor. */
+    private fun detectAttacker(mc: Minecraft, player: LocalPlayer) {
+        val hp = player.health
+        val hurt = lastHealth >= 0f && hp < lastHealth && player.hurtTime > 0
+        lastHealth = hp
+        if (!hurt) return
+        val level = mc.level ?: return
+        val attacker = level.entitiesForRendering()
+            .filterIsInstance<PokemonEntity>()
+            .filter { it.ownerUUID == null && it.isAlive && it.distanceToSqr(player) < 7.0 * 7.0 && it.canBattle(player) }
+            .minByOrNull { it.distanceToSqr(player) } ?: return
+        if (aggressor != attacker) {
+            aggressor = attacker
+            blacklist.remove(attacker.id)
+            say(player, "¡${attacker.pokemon.species.translatedName.string} te está atacando! Entro en combate.", ChatFormatting.RED)
+        }
+        aggressorUntil = ticks + 400
+        challengeSentAt = 0
+        cooldown = 0
     }
 
     private fun toggle(mc: Minecraft, player: LocalPlayer) {
@@ -194,13 +232,16 @@ object CobbleTrainer : ClientModInitializer {
         val dist = sqrt(t.distanceToSqr(player))
         face(player, t.x, t.y + t.bbHeight * 0.5, t.z)
 
-        if (dist <= CHALLENGE_DISTANCE && player.hasLineOfSight(t)) {
+        val reach = if (attempts == 0) CHALLENGE_DISTANCE else 2.5
+        if (dist <= reach && player.hasLineOfSight(t)) {
             releaseKeys(mc)
+            attempts++
             sendChallenge(player, t, party)
             return
         }
 
         if (hazardAhead(mc, player, player.yRot)) {
+            if (t == aggressor) { releaseKeys(mc); return }   // no seguirlo al vacío; esperar a que se acerque
             ignore(t, 1200)
             target = null
             releaseKeys(mc)
