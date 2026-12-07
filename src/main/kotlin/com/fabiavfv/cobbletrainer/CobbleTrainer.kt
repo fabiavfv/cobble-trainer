@@ -44,6 +44,7 @@ object CobbleTrainer : ClientModInitializer {
 
     private var enabled = false
     private var ticks = 0L
+    private var greetAt = 0L
 
     // Búsqueda
     private var target: PokemonEntity? = null
@@ -90,8 +91,12 @@ object CobbleTrainer : ClientModInitializer {
 
     private fun tick(mc: Minecraft) {
         ticks++
-        val player = mc.player ?: return
-        while (toggleKey.consumeClick()) toggle(mc, player)
+        val player = mc.player ?: run { greetAt = 0L; return }
+        if (greetAt == 0L) greetAt = ticks + 60
+        if (ticks == greetAt) {
+            say(player, "Cargado ✔  K = entrenador automático · J = rellenar plataforma", ChatFormatting.GREEN)
+        }
+        if (Keys.pressed(mc, toggleKey)) toggle(mc, player)
         if (!enabled || mc.level == null) return
 
         val battle = CobblemonClient.battle

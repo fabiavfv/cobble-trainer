@@ -130,7 +130,7 @@ object SkyBuilder {
         ticks++
         val player = mc.player ?: return
         mc.level ?: return
-        while (key.consumeClick()) onKey(mc, player)
+        if (Keys.pressed(mc, key)) onKey(mc, player)
 
         if (mode == Mode.MARKING) {
             aimPoint(player)?.let { setSecondCorner(it) }
