@@ -60,6 +60,7 @@ object CobbleTrainer : ClientModInitializer {
 
     // Captura de shinies
     private var captureMode = false
+    private var wasInBattle = false
     private var captureEntityId = -1
     private var throwWaitUntil = 0L
     private var lastThrowRequest: SingleActionRequest? = null
@@ -132,11 +133,12 @@ object CobbleTrainer : ClientModInitializer {
             aggressor = null
             challengeSentAt = 0
             cooldown = 40
+            wasInBattle = true
             handleBattle(mc, player, battle)
             return
         }
         chooseDelay = 0
-        if (captureMode) { captureMode = false; throwWaitUntil = 0 }
+        if (wasInBattle) { wasInBattle = false; captureMode = false; throwWaitUntil = 0 }
 
         if (mc.screen != null) { releaseKeys(mc); return }
         if (AutoEat.tick(mc, player)) return
