@@ -1,5 +1,6 @@
 package com.fabiavfv.cobbletrainer
 
+import com.cobblemon.mod.common.CobblemonBlocks
 import com.cobblemon.mod.common.CobblemonNetwork
 import com.cobblemon.mod.common.api.moves.MoveTemplate
 import com.cobblemon.mod.common.api.moves.Moves
@@ -27,6 +28,9 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.network.chat.Component
 import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
@@ -50,6 +54,12 @@ object CobbleTrainer : ClientModInitializer {
     private var aggressorUntil = 0L
     private var attempts = 0
     private var attemptsTargetId = -1
+
+    // Curación
+    private var healPos: BlockPos? = null
+    private var healWaiting = false
+    private var healPhaseAt = 0L
+    private var healClicks = 0
 
     // Búsqueda
     private var target: PokemonEntity? = null
@@ -122,9 +132,17 @@ object CobbleTrainer : ClientModInitializer {
         if (cooldown > 0 && aggressor == null) { cooldown--; releaseKeys(mc); return }
 
         val party = CobblemonClient.storage.party.filterNotNull()
-        if (party.isEmpty() || party.none { it.currentHealth > 0 }) {
-            say(player, "Tu equipo está debilitado. Entrenador apagado.", ChatFormatting.RED)
+        if (party.isEmpty()) {
+            say(player, "No tienes Pokémon en el equipo. Entrenador apagado.", ChatFormatting.RED)
             setEnabled(mc, player, false, announce = false)
+            return
+        }
+
+        // Sólo ir a curar cuando ya no quedan PP de ataque (o todos están debilitados)
+        if (healPos != null || needsHealing(party)) {
+            challengeSentAt = 0
+            target = null
+            heal(mc, player, party)
             return
         }
 
@@ -150,6 +168,93 @@ object CobbleTrainer : ClientModInitializer {
         val t = angry ?: currentTarget(mc, player, party) ?: run { wander(mc, player); return }
         if (t.id != attemptsTargetId) { attemptsTargetId = t.id; attempts = 0 }
         approach(mc, player, t, party)
+    }
+
+    // ---------------------------------------------------------------- curación
+
+    private fun canAttack(mon: Pokemon): Boolean =
+        mon.currentHealth > 0 && mon.moveSet.getMoves().any {
+            it.currentPp > 0 && it.template.damageCategory != DamageCategories.STATUS
+        }
+
+    private fun needsHealing(party: List<Pokemon>): Boolean = party.none { canAttack(it) }
+
+    private fun heal(mc: Minecraft, player: LocalPlayer, party: List<Pokemon>) {
+        val level = mc.level ?: return
+        if (healPos == null) {
+            val found = findHealingMachine(mc, player)
+            if (found == null) {
+                say(player, "Se acabaron los PP y no encuentro una máquina de curación a menos de 48 bloques. Entrenador apagado.", ChatFormatting.RED)
+                setEnabled(mc, player, false, announce = false)
+                return
+            }
+            healPos = found
+            healWaiting = false
+            healClicks = 0
+            healPhaseAt = ticks
+            say(player, "Se acabaron los PP. Voy a la máquina de curación.", ChatFormatting.YELLOW)
+        }
+        val pos = healPos!!
+        if (!level.getBlockState(pos).`is`(CobblemonBlocks.HEALING_MACHINE)) { healPos = null; return }
+        val center = Vec3.atCenterOf(pos)
+
+        if (healWaiting) {
+            releaseKeys(mc)
+            if (party.all { it.currentHealth >= it.maxHealth } && !needsHealing(party)) {
+                say(player, "¡Equipo curado! Sigo entrenando.", ChatFormatting.GREEN)
+                healPos = null
+                healWaiting = false
+                stuckCheckPos = null
+                return
+            }
+            if (ticks - healPhaseAt > 200) {
+                if (++healClicks >= 3) {
+                    say(player, "La máquina no me curó (quizá le falta carga). Entrenador apagado.", ChatFormatting.RED)
+                    healPos = null
+                    setEnabled(mc, player, false, announce = false)
+                } else {
+                    healWaiting = false
+                }
+            }
+            return
+        }
+
+        face(player, center.x, center.y, center.z)
+        if (player.eyePosition.distanceTo(center) <= 3.5) {
+            releaseKeys(mc)
+            mc.options.keyShift.setDown(false)
+            val hit = BlockHitResult(center.add(0.0, 0.5, 0.0), Direction.UP, pos, false)
+            mc.gameMode?.useItemOn(player, InteractionHand.MAIN_HAND, hit)
+            player.swing(InteractionHand.MAIN_HAND)
+            healWaiting = true
+            healPhaseAt = ticks
+            status(player, "Curando a tu equipo…")
+            return
+        }
+        if (ticks - healPhaseAt > 1200 || hazardAhead(mc, player, player.yRot) || isStuck(player)) {
+            say(player, "No puedo llegar a la máquina de curación. Entrenador apagado.", ChatFormatting.RED)
+            healPos = null
+            setEnabled(mc, player, false, announce = false)
+            return
+        }
+        walk(mc, player, sprint = player.position().distanceTo(center) > 8)
+        status(player, "Yendo a la máquina de curación…")
+    }
+
+    private fun findHealingMachine(mc: Minecraft, player: LocalPlayer): BlockPos? {
+        val level = mc.level ?: return null
+        val origin = player.blockPosition()
+        var best: BlockPos? = null
+        var bestDist = Double.MAX_VALUE
+        val cursor = BlockPos.MutableBlockPos()
+        for (dx in -48..48) for (dz in -48..48) for (dy in -12..12) {
+            cursor.set(origin.x + dx, origin.y + dy, origin.z + dz)
+            if (level.getBlockState(cursor).`is`(CobblemonBlocks.HEALING_MACHINE)) {
+                val d = cursor.distSqr(origin)
+                if (d < bestDist) { bestDist = d; best = cursor.immutable() }
+            }
+        }
+        return best
     }
 
     /** Si te bajó la vida y hay un Pokémon salvaje pegado a ti, ese es el agresor. */
@@ -185,6 +290,8 @@ object CobbleTrainer : ClientModInitializer {
 
     private fun setEnabled(mc: Minecraft, player: LocalPlayer, value: Boolean, announce: Boolean) {
         enabled = value
+        healPos = null
+        healWaiting = false
         target = null
         challengeSentAt = 0
         blacklist.clear()
