@@ -256,6 +256,7 @@ object SkyBuilder {
     private fun release(mc: Minecraft) {
         mc.options.keyUp.setDown(false)
         mc.options.keyShift.setDown(false)
+        mc.options.keyUse.setDown(false)
     }
 
     // ------------------------------------------------------------------ inventario

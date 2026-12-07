@@ -299,6 +299,7 @@ object CobbleTrainer : ClientModInitializer {
         o.keyUp.setDown(false)
         o.keySprint.setDown(false)
         o.keyJump.setDown(false)
+        mc.options.keyUse.setDown(false)
     }
 
     private fun isStuck(player: LocalPlayer): Boolean {
