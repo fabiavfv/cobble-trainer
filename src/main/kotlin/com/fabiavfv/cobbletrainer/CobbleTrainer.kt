@@ -11,6 +11,9 @@ import com.cobblemon.mod.common.battles.InBattleMove
 import com.cobblemon.mod.common.battles.MoveActionResponse
 import com.cobblemon.mod.common.battles.PassActionResponse
 import com.cobblemon.mod.common.battles.ShowdownActionResponse
+import com.cobblemon.mod.common.battles.ForfeitActionResponse
+import com.cobblemon.mod.common.item.PokeBallItem
+import net.minecraft.world.inventory.ClickType
 import com.cobblemon.mod.common.battles.SwitchActionResponse
 import com.cobblemon.mod.common.client.CobblemonClient
 import com.cobblemon.mod.common.client.battle.ClientBattle
@@ -54,6 +57,13 @@ object CobbleTrainer : ClientModInitializer {
     private var aggressorUntil = 0L
     private var attempts = 0
     private var attemptsTargetId = -1
+
+    // Captura de shinies
+    private var captureMode = false
+    private var captureEntityId = -1
+    private var throwWaitUntil = 0L
+    private var lastThrowRequest: SingleActionRequest? = null
+    private var failedThrows = 0
 
     // Curación
     private var healPos: BlockPos? = null
@@ -126,6 +136,7 @@ object CobbleTrainer : ClientModInitializer {
             return
         }
         chooseDelay = 0
+        if (captureMode) { captureMode = false; throwWaitUntil = 0 }
 
         if (mc.screen != null) { releaseKeys(mc); return }
         if (AutoEat.tick(mc, player)) return
@@ -319,7 +330,7 @@ object CobbleTrainer : ClientModInitializer {
         return level.entitiesForRendering()
             .filterIsInstance<PokemonEntity>()
             .filter { isValidTarget(player, it, party) }
-            .minByOrNull { it.distanceToSqr(player) }
+            .minByOrNull { it.distanceToSqr(player) - if (it.pokemon.shiny) 1_000_000.0 else 0.0 }  // shinies primero
     }
 
     private fun isValidTarget(player: LocalPlayer, e: PokemonEntity, party: List<Pokemon>): Boolean {
@@ -328,10 +339,11 @@ object CobbleTrainer : ClientModInitializer {
         if ((blacklist[e.id] ?: 0L) > ticks) return false
         if (e.distanceToSqr(player) > SEARCH_RADIUS * SEARCH_RADIUS) return false
         val p = e.pokemon
-        // Nunca pelear contra shinies ni legendarios: así no los debilitas por error
-        if (p.shiny || p.isLegendary() || p.isMythical() || p.isUltraBeast()) return false
+        // Nunca pelear contra legendarios. Shinies sólo si hay Poké Balls para atraparlos.
+        if (p.isLegendary() || p.isMythical() || p.isUltraBeast()) return false
+        if (p.shiny && !hasBalls(player)) return false
         val maxLevel = party.maxOfOrNull { it.level } ?: 1
-        if (p.level > maxLevel + LEVEL_MARGIN) return false
+        if (p.level > maxLevel + if (p.shiny) 10 else LEVEL_MARGIN) return false
         return e.canBattle(player)
     }
 
@@ -388,6 +400,11 @@ object CobbleTrainer : ClientModInitializer {
             ?: return
         lastTargetSpecies = t.pokemon.species.name
         lastTargetTypes = oppTypes
+        captureMode = t.pokemon.shiny && hasBalls(player)
+        captureEntityId = t.id
+        failedThrows = 0
+        lastThrowRequest = null
+        if (captureMode) say(player, "✨ ¡${t.pokemon.species.translatedName.string} SHINY! Voy a atraparlo.", ChatFormatting.LIGHT_PURPLE)
         CobblemonNetwork.sendToServer(BattleChallengePacket(t.id, lead.uuid, BattleFormat.GEN_9_SINGLES))
         challengeSentAt = ticks
         status(player, "¡A pelear! Sale ${lead.getDisplayName().string}")
@@ -467,7 +484,20 @@ object CobbleTrainer : ClientModInitializer {
         if (++chooseDelay < 15) return   // pequeña pausa para que se vea natural
         chooseDelay = 0
 
-        val response = decide(player, battle, request)
+        if (ticks < throwWaitUntil) return
+        if (captureMode) {
+            // Si la última Poké Ball no contó (no era nuestro turno), lo cuenta como fallo
+            if (lastThrowRequest === request) failedThrows++
+            lastThrowRequest = null
+            val capture = decideCapture(mc, player, battle, request)
+            if (capture == null) return          // se lanzó una Poké Ball: el servidor elige por nosotros
+            submit(mc, battle, request, capture)
+            return
+        }
+        submit(mc, battle, request, decide(player, battle, request))
+    }
+
+    private fun submit(mc: Minecraft, battle: ClientBattle, request: SingleActionRequest, response: ShowdownActionResponse) {
         val screen = mc.screen
         if (screen is BattleGUI) {
             screen.selectAction(request, response)
@@ -475,6 +505,87 @@ object CobbleTrainer : ClientModInitializer {
             request.response = response
             battle.checkForFinishedChoosing()
         }
+    }
+
+    // ---------------------------------------------------------------- captura
+
+    private fun isBall(stack: net.minecraft.world.item.ItemStack): Boolean {
+        val item = stack.item
+        return item is PokeBallItem && item.pokeBall.name.path != "master_ball"
+    }
+
+    private fun hasBalls(player: LocalPlayer): Boolean = (0..35).any { isBall(player.inventory.getItem(it)) }
+
+    private fun ballRank(stack: net.minecraft.world.item.ItemStack): Int =
+        when ((stack.item as? PokeBallItem)?.pokeBall?.name?.path) {
+            "ultra_ball" -> 3
+            "great_ball" -> 2
+            "poke_ball" -> 1
+            else -> 0
+        }
+
+    private fun holdBall(mc: Minecraft, player: LocalPlayer): Boolean {
+        val inv = player.inventory
+        val hot = (0..8).filter { isBall(inv.getItem(it)) }.maxByOrNull { ballRank(inv.getItem(it)) }
+        if (hot != null) { inv.selected = hot; return true }
+        val bag = (9..35).filter { isBall(inv.getItem(it)) }.maxByOrNull { ballRank(inv.getItem(it)) } ?: return false
+        mc.gameMode?.handleInventoryMouseClick(player.inventoryMenu.containerId, bag, inv.selected, ClickType.SWAP, player)
+        return true
+    }
+
+    /**
+     * Contra un shiny: debilitarlo con el ataque más suave (Falso Tortazo si lo tiene) y, con la vida
+     * a la mitad o menos, lanzar Poké Balls. Devuelve null cuando lanzó una Poké Ball.
+     */
+    private fun decideCapture(mc: Minecraft, player: LocalPlayer, battle: ClientBattle, request: SingleActionRequest): ShowdownActionResponse? {
+        if (request.forceSwitch) return decide(player, battle, request)
+        val opponent = battle.sides.flatMap { it.actors }.filter { it.uuid != player.uuid }
+            .flatMap { it.activePokemon }.mapNotNull { it.battlePokemon }.firstOrNull()
+        val ratio = opponent?.let { if (it.isHpFlat) it.hpValue / max(1f, it.maxHp) else it.hpValue }?.toDouble() ?: 1.0
+
+        val moveset = request.moveSet
+        val usable = moveset?.moves?.filter { !it.disabled && it.pp > 0 }.orEmpty()
+        val actives = battle.sides.flatMap { it.actors }.find { it.uuid == player.uuid }?.pokemon
+        val me = actives?.find { it.uuid == request.activePokemon.battlePokemon?.uuid }
+        val types = if (lastTargetTypes.isNotEmpty()) lastTargetTypes else opponent?.species?.types?.toList().orEmpty()
+        val falseSwipe = usable.firstOrNull { it.id == "falseswipe" }
+        val gentle = usable.map { it to moveScore(me, Moves.getByNameOrDummy(it.id), types) }
+            .filter { it.second > 0.0 }.minByOrNull { it.second }?.first
+
+        val wantThrow = ratio <= 0.5 || (falseSwipe == null && gentle == null) || (falseSwipe != null && ratio <= 0.1)
+        if (wantThrow && failedThrows < 3 && hasBalls(player) && throwBall(mc, player)) {
+            lastThrowRequest = request
+            throwWaitUntil = ticks + 100
+            status(player, "¡Lanzando Poké Ball!")
+            return null
+        }
+        if (!hasBalls(player)) {
+            say(player, "Me quedé sin Poké Balls: huyo para no debilitar al shiny.", ChatFormatting.YELLOW)
+            return ForfeitActionResponse()
+        }
+        val move = falseSwipe ?: gentle ?: return decide(player, battle, request)
+        return MoveActionResponse(move.id, targetPnx(move, request))
+    }
+
+    private fun throwBall(mc: Minecraft, player: LocalPlayer): Boolean {
+        val level = mc.level ?: return false
+        val entity = (level.getEntity(captureEntityId) as? PokemonEntity)
+            ?: level.entitiesForRendering().filterIsInstance<PokemonEntity>()
+                .filter { it.ownerUUID == null && it.pokemon.shiny && it.distanceToSqr(player) < 24.0 * 24.0 }
+                .minByOrNull { it.distanceToSqr(player) }
+            ?: return false
+        if (!holdBall(mc, player)) return false
+        val dist = sqrt(entity.distanceToSqr(player))
+        val aimY = entity.y + entity.bbHeight * 0.5 + dist * 0.06   // compensar la caída de la bola
+        val dx = entity.x - player.x
+        val dz = entity.z - player.z
+        val dy = aimY - player.eyeY
+        player.yRot = (Math.toDegrees(atan2(dz, dx)) - 90.0).toFloat()
+        player.xRot = (-Math.toDegrees(atan2(dy, sqrt(dx * dx + dz * dz)))).toFloat()
+        player.yHeadRot = player.yRot
+        mc.gameMode?.useItem(player, InteractionHand.MAIN_HAND)
+        player.swing(InteractionHand.MAIN_HAND)
+        return true
     }
 
     private fun decide(player: LocalPlayer, battle: ClientBattle, request: SingleActionRequest): ShowdownActionResponse {
