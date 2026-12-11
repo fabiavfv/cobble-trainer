@@ -253,16 +253,16 @@ object BattleBrain {
 
         // 3) Peligro: el rival nos debilita antes de que hagamos algo útil → cambiar si hay alguien que aguante
         if (willBeKO && (foeFaster || bestDmg < foe.hpRatio) && !moveset.trapped && !lastWasSwitch) {
-            bestSwitch(request, myPokemon, foe, myBp.uuid, forced = false)?.let { return it }
+            bestSwitch(request, myPokemon, foe, myBp?.uuid, forced = false)?.let { return it }
         }
         // Inmune o casi sin daño y hay alguien mucho mejor
         if (bestDmg < 0.12 && !moveset.trapped && !lastWasSwitch && usable.none { isUsefulStatus(it.id, me, foe, threat, myHp, mySpe) }) {
-            bestSwitch(request, myPokemon, foe, myBp.uuid, forced = false, minOffense = 0.3)?.let { return it }
+            bestSwitch(request, myPokemon, foe, myBp?.uuid, forced = false, minOffense = 0.3)?.let { return it }
         }
 
         // 4) Movimientos de estado y de potenciar cuando es seguro
         val safe = threat < 0.45 * myHp + (if (sashUp) 0.5 else 0.0)
-        val atkStage = myBp.statChanges[Stats.ATTACK] ?: 0
+        val atkStage = myBp?.statChanges?.get(Stats.ATTACK) ?: 0
         usable.firstOrNull { it.id == "dragondance" || it.id == "swordsdance" }?.let {
             if (safe && myHp >= 0.6 && atkStage < 2 && bestDmg < foe.hpRatio) return respond(it, "$name se potencia: el rival no le hace mucho daño")
         }
