@@ -48,6 +48,8 @@ import kotlin.math.sqrt
 
 object CobbleTrainer : ClientModInitializer {
     private lateinit var toggleKey: KeyMapping
+    private lateinit var geniusKey: KeyMapping
+    private var genius = false
 
     private var enabled = false
     private var ticks = 0L
@@ -96,6 +98,9 @@ object CobbleTrainer : ClientModInitializer {
         toggleKey = KeyBindingHelper.registerKeyBinding(
             KeyMapping("key.cobbletrainer.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.cobbletrainer")
         )
+        geniusKey = KeyBindingHelper.registerKeyBinding(
+            KeyMapping("key.cobbletrainer.genius", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.cobbletrainer")
+        )
         SkyBuilder.register()
         ClientTickEvents.END_CLIENT_TICK.register { mc ->
             try {
@@ -123,6 +128,16 @@ object CobbleTrainer : ClientModInitializer {
             say(player, "Cargado ✔  K = entrenador automático · J = rellenar plataforma", ChatFormatting.GREEN)
         }
         if (Keys.pressed(mc, toggleKey)) toggle(mc, player)
+        if (Keys.pressed(mc, geniusKey)) {
+            genius = !genius
+            if (genius) say(player, "🧠 Modo Genio ENCENDIDO: jugaré tus batallas (G para apagar)", ChatFormatting.LIGHT_PURPLE)
+            else say(player, "🧠 Modo Genio APAGADO", ChatFormatting.GRAY)
+        }
+        if (!enabled && genius && mc.level != null) {
+            val b = CobblemonClient.battle
+            if (b != null) handleBattle(mc, player, b) else chooseDelay = 0
+            return
+        }
         if (!enabled || mc.level == null) { lastHealth = -1f; return }
 
         val battle = CobblemonClient.battle
@@ -496,7 +511,16 @@ object CobbleTrainer : ClientModInitializer {
             submit(mc, battle, request, capture)
             return
         }
-        submit(mc, battle, request, decide(player, battle, request))
+        val response = try {
+            val party = CobblemonClient.storage.party.filterNotNull()
+            val d = BattleBrain.decide(player.uuid, battle, request, party, lastTargetTypes)
+            if (genius) player.displayClientMessage(
+                Component.literal("🧠 ").withStyle(ChatFormatting.LIGHT_PURPLE).append(Component.literal(d.reason).withStyle(ChatFormatting.WHITE)), false)
+            d.response
+        } catch (e: Exception) {
+            decide(player, battle, request)
+        }
+        submit(mc, battle, request, response)
     }
 
     private fun submit(mc: Minecraft, battle: ClientBattle, request: SingleActionRequest, response: ShowdownActionResponse) {

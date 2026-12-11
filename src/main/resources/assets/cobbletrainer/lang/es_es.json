@@ -1,5 +1,6 @@
 {
   "key.cobbletrainer.toggle": "Activar/desactivar entrenador automático",
   "category.cobbletrainer": "Cobble Trainer",
-  "key.cobbletrainer.platform": "Plataforma: marcar / empezar / parar"
+  "key.cobbletrainer.platform": "Plataforma: marcar / empezar / parar",
+  "key.cobbletrainer.genius": "Modo Genio (jugar batallas)"
 }

@@ -1,5 +1,6 @@
 {
   "key.cobbletrainer.toggle": "Toggle auto trainer",
   "category.cobbletrainer": "Cobble Trainer",
-  "key.cobbletrainer.platform": "Build sky platform (mark / start / stop)"
+  "key.cobbletrainer.platform": "Build sky platform (mark / start / stop)",
+  "key.cobbletrainer.genius": "Genius mode (auto-play battles)"
 }
